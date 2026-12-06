@@ -26,6 +26,20 @@ object Mime {
         }
     }
 
+    /** Sample MIME type of an audio track file, as media3's `MimeTypes` names it; null lets the player sniff. */
+    fun audioMimeType(extension: String): String? {
+        return when (extension) {
+            "ac3" -> "audio/ac3"
+            "eac3", "ec3" -> "audio/eac3"
+            "aac", "m4a" -> "audio/mp4a-latm"
+            "flac" -> "audio/flac"
+            "mp3" -> "audio/mpeg"
+            "opus" -> "audio/opus"
+            "wav" -> "audio/wav"
+            else -> null
+        }
+    }
+
     val extVideo = listOf(
         "3g2",
         "3gp",
@@ -74,12 +88,15 @@ object Mime {
         "au",
         "dff",
         "dsf",
+        "eac3",
+        "ec3",
         "flac",
         "gsm",
         "it",
         "m3u",
         "m4a",
         "mid",
+        "mka",
         "mod",
         "mp3",
         "mpa",
