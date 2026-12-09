@@ -15,3 +15,19 @@ The application consists of two parts, a server and a client, this is a client f
 Server source: https://github.com/YouROK/TorrServer
 
 After first load, you need to download server from `Updates -> Update server from network` or choose any remote one.
+
+## Open a magnet link from another Android app
+
+Pass the optional `playerPackage` string extra to request a specific player for this torrent.
+TorrServe sends the selected file's HTTP stream to that package using `ACTION_VIEW` with
+the file's MIME type. If the requested app cannot open the stream, TorrServe uses its
+normal player selection flow.
+
+```kotlin
+val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri))
+    .setPackage("ru.yourok.torrserve")
+    .putExtra("action", "play")
+    .putExtra("playerPackage", "com.example.player")
+
+startActivity(intent)
+```
