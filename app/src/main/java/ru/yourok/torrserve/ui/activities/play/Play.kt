@@ -1,6 +1,7 @@
 package ru.yourok.torrserve.ui.activities.play
 
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.lifecycleScope
@@ -136,6 +137,22 @@ object Play {
         }
 
         ad?.waitAd()
+        if (tmpPlayerPackage == null) {
+            val requestedPlayer = intent.getStringExtra("playerPackage")?.trim().orEmpty()
+            val requestedIntent = Players.getRequestedPlayerIntent(torr, index, requestedPlayer)
+            if (requestedIntent != null) {
+                requestedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    App.context.startActivity(requestedIntent)
+                    successful(requestedIntent)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // The requested app can disappear between resolution and launch.
+                } catch (_: SecurityException) {
+                    // Fall back if the requested activity cannot be launched.
+                }
+            }
+        }
         val callback = playbackCallback(intent)
         var playerIntent: Intent? = null
         try {
