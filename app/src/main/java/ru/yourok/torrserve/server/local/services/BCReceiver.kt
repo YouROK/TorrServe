@@ -9,10 +9,11 @@ import ru.yourok.torrserve.settings.Settings
 
 class BCReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
-        if (Intent.ACTION_BOOT_COMPLETED == intent!!.action) {
-            if (Settings.isBootStart()) {
-                TorrService.start()
-            }
+        val action = intent?.action
+        if (action == Intent.ACTION_BOOT_COMPLETED
+            || action == "android.intent.action.QUICKBOOT_POWERON"
+            || action == "com.htc.intent.action.QUICKBOOT_POWERON") {
+            if (Settings.isBootStart()) TorrService.start()
             Utils.updateAtvCards()
         }
     }

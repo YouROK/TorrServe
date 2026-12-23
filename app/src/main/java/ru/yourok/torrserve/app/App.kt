@@ -27,8 +27,8 @@ class App : MultiDexApplication() {
         private var instance: App? = null
         private lateinit var appContext: Context
         var inForeground: Boolean = false
-        const val SHORT_TOAST_DURATION: Int = 1200
-        const val LONG_TOAST_DURATION: Int = 3000
+        const val SHORT_TOAST_DURATION: Int = 2000
+        const val LONG_TOAST_DURATION: Int = 5000
         private lateinit var wakeLock: PowerManager.WakeLock
 
         val context: Context
