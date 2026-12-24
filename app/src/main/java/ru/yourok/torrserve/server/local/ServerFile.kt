@@ -10,8 +10,8 @@ import java.io.ByteArrayInputStream
 import java.io.File
 
 class ServerFile : File(App.context.filesDir, "torrserver") {
+    private val TAG = "ServerFile"
     private val lock = Any()
-    private var shellJob: Shell.Job? = null
     private val setspath = Settings.getTorrPath()
     private val logfpath = Settings.logPath()
     private val logfile = if (logfpath.isNotEmpty()) File(logfpath, "torrserver.log").path else "/dev/null"
@@ -21,6 +21,14 @@ class ServerFile : File(App.context.filesDir, "torrserver") {
         if (!exists())
             return
         synchronized(lock) {
+            // The old shellJob guard was per-instance and could get out of sync
+            // when stop() was called on a different ServerFile instance than run().
+            // Check the actual process instead, so any instance can run() safely.
+            if (isRunning()) {
+                if (BuildConfig.DEBUG) Log.d(TAG, "run(): already running, skip")
+                return
+            }
+
             val argsArr = mutableListOf<String>()
             if (useLocalAuth() && auth.isNotBlank() && storeAccs(auth))
                 argsArr.add("--httpauth")
@@ -29,18 +37,17 @@ class ServerFile : File(App.context.filesDir, "torrserver") {
             val args = argsArr.joinToString(" ")
 
             Shell.enableVerboseLogging = BuildConfig.DEBUG
-            if (shellJob == null) {
-                if (BuildConfig.DEBUG) Log.d("*****", "CMD: $path -k --path $setspath --logpath $logfile $args 1>>$logfile 2>&1 &")
-                val shell = if (Settings.isRootStart()) Shell.Builder.create()
-                    .build()
-                else Shell.Builder.create()
+            if (BuildConfig.DEBUG) Log.d(TAG, "CMD: $path -k --path $setspath --logpath $logfile $args 1>>$logfile 2>&1 &")
+            val shell = if (Settings.isRootStart())
+                Shell.Builder.create().build()
+            else
+                Shell.Builder.create()
                     .setFlags(Shell.FLAG_NON_ROOT_SHELL)
                     .build()
-                shellJob = shell.newJob()
-                    .add("export GODEBUG=madvdontneed=1")
-                    .add("$path -k --path $setspath --logpath $logfile $args 1>>$logfile 2>&1 &")
-                shellJob?.exec()
-            }
+            shell.newJob()
+                .add("export GODEBUG=madvdontneed=1")
+                .add("$path -k --path $setspath --logpath $logfile $args 1>>$logfile 2>&1 &")
+                .exec()
         }
     }
 
@@ -52,23 +59,22 @@ class ServerFile : File(App.context.filesDir, "torrserver") {
             // killall matches the kernel comm name, which is truncated to 15 chars.
             val procName = this.name.take(15)
             var killed = false
-            // do nothing with -k startup switch?
             if (Shell.rootAccess()) {
                 try {
                     Shell.su("killall -9 $procName").exec()
                     killed = true
                 } catch (e: Exception) {
-                    if (BuildConfig.DEBUG) Log.w("ServerFile", "su kill failed: ${e.message}")
+                    if (BuildConfig.DEBUG) Log.w(TAG, "su kill failed: ${e.message}")
                 }
             }
+            // do nothing with -k startup switch?
             if (!killed) {
                 try {
                     Shell.sh("killall -9 $procName").exec()
                 } catch (e: Exception) {
-                    if (BuildConfig.DEBUG) Log.w("ServerFile", "sh kill failed: ${e.message}")
+                    if (BuildConfig.DEBUG) Log.w(TAG, "sh kill failed: ${e.message}")
                 }
             }
-            shellJob = null
         }
     }
 
@@ -144,17 +150,17 @@ class ServerFile : File(App.context.filesDir, "torrserver") {
 
     private fun storeAccs(auth: String): Boolean {
         if (auth.isNotBlank() && auth.split(":").size == 2) {
-            if (BuildConfig.DEBUG) Log.d("*****", "storeAccs() got auth \"$auth\"")
+            if (BuildConfig.DEBUG) Log.d(TAG, "storeAccs() got auth \"$auth\"")
             try {
                 // remove stale auth
                 if (accsFile.exists() && accsFile.canWrite()) {
-                    if (BuildConfig.DEBUG) Log.d("*****", "storeAccs() delete $accsFile")
+                    if (BuildConfig.DEBUG) Log.d(TAG, "storeAccs() delete $accsFile")
                     accsFile.delete()
                 }
                 // create new accs.db
                 val user = auth.split(":")[0].trim()
                 val pass = auth.split(":")[1].trim()
-                if (BuildConfig.DEBUG) Log.d("*****", "storeAccs() save auth \"$user:$pass\" to $accsFile")
+                if (BuildConfig.DEBUG) Log.d(TAG, "storeAccs() save auth \"$user:$pass\" to $accsFile")
                 val content = "{\"$user\":\"$pass\"}"
                 val inputStream = ByteArrayInputStream(content.toByteArray())
                 if (accsFile.createNewFile())

@@ -1,6 +1,7 @@
 package ru.yourok.torrserve.ui.fragments.main.update.server
 
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import com.google.gson.Gson
 import kotlinx.coroutines.*
@@ -48,8 +49,12 @@ object UpdaterServer {
             if (TorrService.isLocal() && Api.echo().isNotEmpty()) {
 //                if (Accessibility.isEnabledService(App.context))
 //                    Accessibility.enableService(App.context, false)
+                // Api.shutdown()
                 TorrService.stop()
                 ServerFile().stop()
+                if (ServerFile().isRunning()) {
+                    Log.e("UpdaterServer", "server still running after stop — update may not take effect")
+                }
             }
             http.getInputStream().also { content ->
                 content ?: throw IOException("error connect server, url: $url")
@@ -97,8 +102,12 @@ object UpdaterServer {
         if (TorrService.isLocal() && Api.echo().isNotEmpty()) {
 //            if (Accessibility.isEnabledService(App.context))
 //                Accessibility.enableService(App.context, false)
+            //Api.shutdown()
             TorrService.stop()
             ServerFile().stop()
+            if (ServerFile().isRunning()) {
+                Log.e("UpdaterServer", "server still running after stop — update may not take effect")
+            }
         }
         val file = File(filePath)
         if (file.canRead()) {
