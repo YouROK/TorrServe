@@ -10,8 +10,8 @@
         tools:ignore="LeanbackUsesWifi" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+<!--    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />-->
+<!--    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />-->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.QUICKBOOT_POWERON" />
     <uses-permission
@@ -276,15 +276,15 @@
         <service
             android:name=".server.local.TorrService"
             android:exported="false"
-            android:foregroundServiceType="dataSync|mediaPlayback"
+            android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
         <service
-            android:name=".server.local.services.NotificationTS"
+            android:name=".server.local.services.NTS"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="torrserver" />
+            android:foregroundServiceType="dataSync">
+<!--            <property-->
+<!--                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"-->
+<!--                android:value="torrserver" />-->
         </service>
         <service
             android:name=".server.local.services.GlobalTorrService"

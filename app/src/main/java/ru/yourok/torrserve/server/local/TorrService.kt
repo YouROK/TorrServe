@@ -1,8 +1,8 @@
 package ru.yourok.torrserve.server.local
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
 import android.os.Build
 import android.os.IBinder
@@ -12,28 +12,31 @@ import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 //import kotlinx.coroutines.Dispatchers
 //import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import ru.yourok.torrserve.BuildConfig
 import ru.yourok.torrserve.R
 //import ru.yourok.torrserve.ad.ADManager
 import ru.yourok.torrserve.app.App
 import ru.yourok.torrserve.atv.Utils
 import ru.yourok.torrserve.server.api.Api
-import ru.yourok.torrserve.server.local.services.NotificationHelper
-import ru.yourok.torrserve.server.local.services.NotificationTS
+import ru.yourok.torrserve.server.local.services.NotificationHolder
+import ru.yourok.torrserve.server.local.services.NTS
 import ru.yourok.torrserve.settings.Settings
 import ru.yourok.torrserve.settings.Settings.isAccessibilityOn
 import ru.yourok.torrserve.utils.Accessibility
-import kotlin.concurrent.thread
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.milliseconds
 
 class TorrService : Service() {
-    private val notification = NotificationHelper()
     private val serverFile = ServerFile()
 
 //    private val job = SupervisorJob()
 //    private val scope = CoroutineScope(Dispatchers.IO + job)
     private val serviceScope = CoroutineScope(EmptyCoroutineContext)
+    private val TAG = "TorrService"
 
     override fun onBind(p0: Intent?): IBinder? = null
 
@@ -54,7 +57,13 @@ class TorrService : Service() {
 //    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.let {
+        if (intent == null) {
+            // Resurrected by the OS after a crash — do NOT restart the server
+            Log.w(TAG, "null intent (resurrected) — stopping")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        intent.let {
             val needToMoveToForeground = intent.getBooleanExtra(NEED_FOREGROUND_KEY, false)
             if (it.action != null) {
                 when (it.action) {
@@ -73,26 +82,29 @@ class TorrService : Service() {
         return START_NOT_STICKY
     }
 
+    @SuppressLint("SuspiciousIndentation")
     private fun startServer(needForeground: Boolean = false) {
         serviceScope.launch {
-            if (BuildConfig.DEBUG) Log.d("TorrService", "startServer(needForeground:$needForeground)")
+            val accSwitchOn = isAccessibilityOn()
+            if (BuildConfig.DEBUG) Log.d(TAG, "startServer(needForeground:$needForeground) accSwitshOn: $accSwitchOn")
 
-            if (isLocal() && isAccessibilityOn() && !Accessibility.isEnabledService(App.context)) {
-                if (BuildConfig.DEBUG) Log.d("TorrService", "Try to enable AssessibilityService")
+            if (isLocal() && accSwitchOn && !Accessibility.isEnabledService(App.context)) {
+                if (BuildConfig.DEBUG) Log.d(TAG, "Try to enable AssessibilityService")
                 Accessibility.enableService(App.context, true)
             }
 
             if (serverFile.exists() && isLocal() && Api.echo().isEmpty()) {
                 if (needForeground) { // fix start local server on boot
-                    val builder = NotificationCompat.Builder(this@TorrService, NotificationTS().channelId)
+                    val builder = NotificationCompat.Builder(this@TorrService, NTS.CHANNEL_ID)
                         .setSmallIcon(R.mipmap.ic_launcher)
                         .setContentTitle(getString(R.string.app_name))
                         .setContentText("Start Foreground")
                         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                    ServiceCompat.startForeground(this@TorrService, NotificationTS().notificationId, builder.build(), FOREGROUND_SERVICE_TYPE_DATA_SYNC or FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                        ServiceCompat.startForeground(this@TorrService, NTS.NOTIFICATION_ID, builder.build(), FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    )
                 }
                 serverFile.run()
-                notification.doBindService(this@TorrService)
+                NotificationHolder.bind(this@TorrService)
             }
 
             Utils.updateAtvCards()
@@ -100,19 +112,42 @@ class TorrService : Service() {
     }
 
     private fun stopServer(forceClose: Boolean) {
+        if (BuildConfig.DEBUG) Log.d(TAG, "stopServer ENTERED forceClose=$forceClose acc=${isAccessibilityOn()}")
         serviceScope.launch {
-            if (BuildConfig.DEBUG) Log.d("TorrService", "stopServer(forceClose:$forceClose)")
-            if (isLocal() && Api.echo().isNotEmpty())
-                Api.shutdown()
-            if (!isAccessibilityOn())
-                serverFile.stop()
-            notification.doUnbindService(this@TorrService)
-            stopSelf()
-            if (forceClose) {
-                thread {
-                    Thread.sleep(200)
-                    Runtime.getRuntime().exit(0)
+            // val accOn = isAccessibilityOn()
+            if (isLocal()) {
+                var shutdownAttempted = false
+                try {
+                    if (Api.echo().isNotEmpty()) {
+                        shutdownAttempted = true
+                        withTimeoutOrNull(2000.milliseconds) { Api.shutdown() }
+                        val deadline = System.currentTimeMillis() + 3000
+                        while (System.currentTimeMillis() < deadline && Api.echo().isNotEmpty()) {
+                            delay(200.milliseconds)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "graceful shutdown failed: ${e.message}")
                 }
+                // Kill fallback — for HTTP-hung (echo empty but process up)
+                // or shutdown() didn't actually stop it.
+                if (serverFile.isRunning()) {
+                    Log.w(TAG, "process alive after shutdown(attempted=$shutdownAttempted) — forcing kill")
+                    serverFile.stop()
+                    val deadline = System.currentTimeMillis() + 2000
+                    while (System.currentTimeMillis() < deadline && serverFile.isRunning()) {
+                        delay(100.milliseconds)
+                    }
+                    if (serverFile.isRunning()) {
+                        Log.e(TAG, "server survived killall — kill guard active; state uncertain")
+                    }
+                }
+            }
+            NotificationHolder.unbind(this@TorrService)
+            stopSelf()
+            // Exit the process after the stop sequence:
+            if (forceClose) {
+                exitProcess(0)
             }
         }
     }
@@ -144,10 +179,11 @@ class TorrService : Service() {
             }
         }
 
-        fun stop() {
+        fun stop(forceClose: Boolean = false) {
             val context = App.context
             val intent = Intent(context, TorrService::class.java)
             intent.action = ACTION_STOP
+            if (forceClose) intent.putExtra("forceclose", true)
             try {
                 context.startService(intent)
             } catch (ex: Exception) {

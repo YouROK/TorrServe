@@ -654,9 +654,9 @@ class MainActivity : AppCompatActivity() {
                 .setTitle(R.string.exit_title)
                 .setMessage(getString(R.string.exit_text))
                 .setPositiveButton(R.string.exit) { _, _ ->
-                    TorrService.stop()
+                    TorrService.stop(forceClose = true) // pass forceClose through the intent
                     finishAffinity()
-                    exitProcess(0)
+                    // DO NOT exitProcess(0) here
                 }
                 .setNegativeButton(R.string.cancel) { dialog, _ ->
                     dialog.dismiss()
