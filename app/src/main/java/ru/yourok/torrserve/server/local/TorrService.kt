@@ -1,5 +1,6 @@
 package ru.yourok.torrserve.server.local
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -79,6 +80,7 @@ class TorrService : Service() {
         return START_NOT_STICKY
     }
 
+    @SuppressLint("SuspiciousIndentation")
     private fun startServer(needForeground: Boolean = false) {
         serviceScope.launch {
             val accSwitchOn = isAccessibilityOn()
@@ -110,7 +112,7 @@ class TorrService : Service() {
     private fun stopServer(forceClose: Boolean) {
         if (BuildConfig.DEBUG) Log.d(TAG, "stopServer ENTERED forceClose=$forceClose acc=${isAccessibilityOn()}")
         serviceScope.launch {
-            val accOn = isAccessibilityOn()
+            // val accOn = isAccessibilityOn()
             if (isLocal()) {
                 var shutdownAttempted = false
                 try {
