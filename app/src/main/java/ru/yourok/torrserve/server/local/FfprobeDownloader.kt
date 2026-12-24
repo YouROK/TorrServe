@@ -6,23 +6,24 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
 /**
- * Скачивание ffprobe под Android.
+ * Downloads ffprobe for Android.
  *
- * В старом клиенте (UpdaterServer.downloadFFProbe) брались статические сборки
- * ffbinaries-prebuilt v4.4.1 — они запускаются на Android, но Silo требует ffmpeg >= 6.0,
- * поэтому 4.4.1 он отвергает. Здесь тот же источник (статические сборки johnvansickle),
- * но свежий: ffmpeg-static b6.1.1 (внутри ffprobe 7.0.2-static) в gzip.
- * Сервер ищет `ffprobe` рядом с собой (filesDir), имя фиксировано: ffprobe.
+ * The old client (UpdaterServer.downloadFFProbe) used static builds from
+ * ffbinaries-prebuilt v4.4.1 — they run on Android, but Silo requires ffmpeg >= 6.0,
+ * so it rejects 4.4.1. Here we use the same source (johnvansickle static builds)
+ * but a newer one: ffmpeg-static b6.1.1 (contains ffprobe 7.0.2-static) in gzip.
+ * The server looks for `ffprobe` next to itself (filesDir), the name is fixed: ffprobe.
  */
 object FfprobeDownloader {
 
     const val NAME = "ffprobe"
 
-    /** Статические сборки под Linux ARM/ARM64/x86 (внутри ffprobe 7.0.2-static). */
+    /** Static builds for Linux ARM/ARM64/x86 (contains ffprobe 7.0.2-static). */
     private const val BASE = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
 
     fun archSuffix(): String {
@@ -47,25 +48,63 @@ object FfprobeDownloader {
 
     fun isInstalled(context: Context): Boolean = file(context).exists()
 
-    /** Строка версии установленного ffprobe или null, если он не запускается. */
+    /** Version line of the installed ffprobe, or null if it does not run. */
     fun version(context: Context): String? = run(file(context), "-version")
         ?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Первая строка вывода или null, если бинарник не запустился. */
+    /**
+     * First output line, or null if the binary failed to start.
+     *
+     * NOTE: `Process.waitFor(long, TimeUnit)` is only available since API 26.
+     * On older Android versions (e.g. 7.1.2 / API 25) calling it directly
+     * throws NoSuchMethodError, so we fall back to waiting in a separate thread
+     * with a manual timeout.
+     */
     fun run(binary: File, vararg args: String): String? = try {
         val process = ProcessBuilder(listOf(binary.absolutePath) + args)
             .redirectErrorStream(true)
             .start()
         val output = process.inputStream.bufferedReader().use { it.readText() }
-        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+        waitForWithTimeout(process, 10, TimeUnit.SECONDS)
         output.takeIf { output.isNotEmpty() }
     } catch (e: Exception) {
         null
     }
 
     /**
-     * Скачивает zip с ffprobe, распаковывает бинарник в filesDir, ставит права
-     * на исполнение и проверяет запуском. [onProgress] получает проценты 0..100.
+     * Waits for [process] to finish, but no longer than [timeout].
+     * Uses [Process.waitFor] on API 26+, and a helper thread with [CountDownLatch]
+     * on older versions where `waitFor(long, TimeUnit)` does not exist.
+     */
+    private fun waitForWithTimeout(process: Process, timeout: Long, unit: TimeUnit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!process.waitFor(timeout, unit)) {
+                process.destroyForcibly()
+            }
+            return
+        }
+
+        val latch = CountDownLatch(1)
+        val waiter = Thread {
+            try {
+                process.waitFor()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                latch.countDown()
+            }
+        }
+        waiter.isDaemon = true
+        waiter.start()
+        if (!latch.await(timeout, unit)) {
+            process.destroyForcibly()
+        }
+    }
+
+    /**
+     * Downloads the gzip with ffprobe, unpacks the binary into filesDir, sets
+     * the executable permission and verifies it by running it.
+     * [onProgress] receives percentages 0..100.
      */
     fun download(context: Context, onProgress: (Int) -> Unit = {}) {
         val target = file(context)
@@ -103,7 +142,7 @@ object FfprobeDownloader {
             if (!target.setExecutable(true, true)) throw IllegalStateException("cannot set exec permission")
             onProgress(100)
 
-            if (version(context) == null) throw IllegalStateException("ffprobe не запускается на этом устройстве")
+            if (version(context) == null) throw IllegalStateException("ffprobe does not run on this device")
         } catch (e: Exception) {
             target.delete()
             throw e
