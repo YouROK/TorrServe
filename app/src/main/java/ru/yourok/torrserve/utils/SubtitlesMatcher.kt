@@ -14,6 +14,8 @@ data class SubtitlesMediaItem(
 
 object SubtitlesMatcher {
 
+    internal const val UNKNOWN_LABEL = "Unknown"
+
     private val delimiters = setOf('_', '.', ' ', '-')
 
     /**
@@ -32,7 +34,7 @@ object SubtitlesMatcher {
         return matching.map { parseSubtitleFile(it, playLinkResolver) } to remaining
     }
 
-    private fun isSubtitleMatch(
+    internal fun isSubtitleMatch(
         videoBaseName: String,
         subtitleBaseName: String
     ): Boolean {
@@ -70,7 +72,7 @@ object SubtitlesMatcher {
         )
     }
 
-    private fun extractSubtitleTags(baseNameWithTags: String): Pair<String?, String> {
+    internal fun extractSubtitleTags(baseNameWithTags: String): Pair<String?, String> {
         val tags = mutableListOf<String>()
 
         var i = baseNameWithTags.length - 1
@@ -120,7 +122,7 @@ object SubtitlesMatcher {
             }
         }
 
-        return Pair(lang, label ?: "Unknown")
+        return Pair(lang, label ?: UNKNOWN_LABEL)
     }
 
     private fun isLanguage(tag: String): Boolean =

@@ -11,6 +11,7 @@ import ru.yourok.torrserve.server.local.services.PlaybackPositionReceiver
 import ru.yourok.torrserve.server.local.services.PlaybackPositionReceiver.PlaybackState
 import ru.yourok.torrserve.server.models.torrent.FileStat
 import ru.yourok.torrserve.server.models.torrent.Torrent
+import ru.yourok.torrserve.utils.ExternalAudioMatcher
 import ru.yourok.torrserve.utils.SubtitlesMatcher
 import ru.yourok.torrserve.utils.TorrentHelper
 import java.io.File
@@ -53,6 +54,9 @@ object MagnetSeries {
         val startIndex = playable.indexOfFirst { it.id == index }.takeIf { it >= 0 } ?: 0
         val startPosition = viewed.find { it.file_index == playable[startIndex].id }?.timecode ?: 0.0
         var remainingSubtitles = torrent.file_stats?.filter { TorrentHelper.isSubtitles(it.path) } ?: emptyList()
+
+        val playableIds = playable.mapTo(HashSet()) { it.id }
+        var remainingAudio = TorrentHelper.getAudioFiles(torrent).filter { it.id !in playableIds }
         val playLinkResolver: (Int) -> String = { idx ->
             TorrentHelper.getTorrentPlayLink(torrent, idx)
         }
@@ -71,11 +75,27 @@ object MagnetSeries {
                         }
                     }
                 }
+
+            val audio = ExternalAudioMatcher.findAudio(f.path, remainingAudio, playLinkResolver)
+                .let { (matched, rest) ->
+                    remainingAudio = rest
+                    matched.map { track ->
+                        Bundle().apply {
+                            putString("uri", track.uri)
+                            putString("mime", track.mimeType)
+                            putString("language", track.language)
+                            putString("label", track.label)
+                        }
+                    }
+                }
             Bundle().apply {
                 putString("uri", TorrentHelper.getFileLink(torrent, f))
                 putString("name", file)
                 if (subtitles.isNotEmpty()) {
                     putParcelableArrayList("subtitles", ArrayList(subtitles))
+                }
+                if (audio.isNotEmpty()) {
+                    putParcelableArrayList("audio", ArrayList(audio))
                 }
             }
         }
