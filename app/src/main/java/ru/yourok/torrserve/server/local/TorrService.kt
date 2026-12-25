@@ -82,7 +82,6 @@ class TorrService : Service() {
         return START_NOT_STICKY
     }
 
-    @SuppressLint("SuspiciousIndentation")
     private fun startServer(needForeground: Boolean = false) {
         serviceScope.launch {
             val accSwitchOn = isAccessibilityOn()
@@ -100,7 +99,12 @@ class TorrService : Service() {
                         .setContentTitle(getString(R.string.app_name))
                         .setContentText("Start Foreground")
                         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                        ServiceCompat.startForeground(this@TorrService, NTS.NOTIFICATION_ID, builder.build(), FOREGROUND_SERVICE_TYPE_DATA_SYNC
+
+                    ServiceCompat.startForeground(
+                        this@TorrService,
+                        NTS.NOTIFICATION_ID,
+                        builder.build(),
+                        FOREGROUND_SERVICE_TYPE_DATA_SYNC
                     )
                 }
                 serverFile.run()
