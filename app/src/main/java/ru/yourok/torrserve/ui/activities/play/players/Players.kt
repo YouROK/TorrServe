@@ -18,6 +18,20 @@ import java.util.Locale
 
 object Players {
 
+    fun getRequestedPlayerIntent(torrent: Torrent, index: Int, player: String): Intent? {
+        if (player.isEmpty() || player == App.context.packageName) return null
+        val intent = streamIntent(torrent, index)?.setPackage(player) ?: return null
+        return intent.takeIf { it.resolveActivity(App.context.packageManager) != null }
+    }
+
+    private fun streamIntent(torrent: Torrent, index: Int): Intent? {
+        val file = TorrentHelper.findFile(torrent, index) ?: return null
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(TorrentHelper.getTorrentPlayLink(torrent, index).toUri(), Mime.getMimeType(file.path))
+            .putExtra("title", torrent.title)
+            .putExtra("poster", torrent.poster)
+    }
+
     /**
      * [callback]: playback result callback provided by the app that called TorrServe, if any.
      * [viewed]: viewed files of [torrent] with stored playback positions, for players that can resume.
@@ -29,17 +43,11 @@ object Players {
         callback: PendingIntent? = null,
         viewed: List<Viewed> = emptyList()
     ): Intent? {
-        val file = TorrentHelper.findFile(torrent, index) ?: throw Exception("file in torrent not found")
-        val link = TorrentHelper.getTorrentPlayLink(torrent, index)
+        val intent = streamIntent(torrent, index) ?: throw Exception("file in torrent not found")
         var player = Settings.getPlayer()
         if (!selectedPlayer.isNullOrEmpty()) {
             player = selectedPlayer
         }
-        val mime = Mime.getMimeType(file.path)
-        val intent = Intent(Intent.ACTION_VIEW)
-        intent.setDataAndType(link.toUri(), mime)
-        intent.putExtra("title", torrent.title)
-        intent.putExtra("poster", torrent.poster)
         // default os player
         if (player == "0" && intent.resolveActivity(App.context.packageManager) != null)
             return intent
