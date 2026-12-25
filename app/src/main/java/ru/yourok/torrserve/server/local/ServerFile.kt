@@ -12,10 +12,15 @@ import java.io.File
 class ServerFile : File(App.context.filesDir, "torrserver") {
     private val TAG = "ServerFile"
     private val lock = Any()
-    private val setspath = Settings.getTorrPath()
-    private val logfpath = Settings.logPath()
-    private val logfile = if (logfpath.isNotEmpty()) File(logfpath, "torrserver.log").path else "/dev/null"
-    private val accsFile = File(setspath, "accs.db")
+
+    // LAZY: these touch StorageManager (Binder IPC via getExternalFilesDir)
+    // and must NOT run on the main thread during Service instantiation.
+    private val setspath: String by lazy { Settings.getTorrPath() }
+    private val logfpath: String by lazy { Settings.logPath() }
+    private val logfile: String by lazy {
+        if (logfpath.isNotEmpty()) File(logfpath, "torrserver.log").path else "/dev/null"
+    }
+    private val accsFile: File by lazy { File(setspath, "accs.db") }
 
     fun run(auth: String = Settings.getServerAuth()) {
         if (!exists())

@@ -1,6 +1,5 @@
 package ru.yourok.torrserve.server.local
 
-import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -31,13 +30,17 @@ import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
 
 class TorrService : Service() {
-    private val serverFile = ServerFile()
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
     private val serviceScope = CoroutineScope(EmptyCoroutineContext)
     private val TAG = "TorrService"
 
+    // LAZY: never constructed on the main thread during Service instantiation.
+    // First access happens inside serviceScope.launch (IO / shell thread).
+    private val serverFile by lazy { ServerFile() }
+
     override fun onBind(p0: Intent?): IBinder? = null
+
     override fun onCreate() {
         super.onCreate()
         scope.launch {
@@ -56,25 +59,21 @@ class TorrService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            // Resurrected by the OS after a crash — do NOT restart the server
+            // Resurrected by the OS after a crash — do NOT restart the server.
+            // Note: serverFile is lazy, so this path never touches storage.
             Log.w(TAG, "null intent (resurrected) — stopping")
             stopSelf()
             return START_NOT_STICKY
         }
-        intent.let {
-            val needToMoveToForeground = intent.getBooleanExtra(NEED_FOREGROUND_KEY, false)
-            if (it.action != null) {
-                when (it.action) {
-                    ACTION_START -> {
-                        startServer(needToMoveToForeground)
-                        return START_STICKY
-                    }
-
-                    ACTION_STOP -> {
-                        stopServer(intent.hasExtra("forceclose"))
-                        return START_NOT_STICKY
-                    }
-                }
+        val needToMoveToForeground = intent.getBooleanExtra(NEED_FOREGROUND_KEY, false)
+        when (intent.action) {
+            ACTION_START -> {
+                startServer(needToMoveToForeground)
+                return START_STICKY
+            }
+            ACTION_STOP -> {
+                stopServer(intent.hasExtra("forceclose"))
+                return START_NOT_STICKY
             }
         }
         return START_NOT_STICKY
@@ -158,7 +157,6 @@ class TorrService : Service() {
         const val ACTION_START = "ru.yourok.torrserve.server.action_start"
         const val ACTION_STOP = "ru.yourok.torrserve.server.action_stop"
         const val NEED_FOREGROUND_KEY = "need_foreground"
-
 
         fun start() {
             val context = App.context
